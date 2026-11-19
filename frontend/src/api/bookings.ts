@@ -108,6 +108,8 @@ export interface TutorRecurringSeries {
   is_active: boolean;
   lesson_type_name: string;
   student_display_name: string;
+  /** Ближайшие недели, где занятия серии нет: время занято другой записью или группой. */
+  skipped_weeks: { date: string; conflicts: string[] }[];
 }
 
 /** Действующие еженедельные серии репетитора - блок «Ученики» в статистике. */

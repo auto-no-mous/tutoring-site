@@ -7,7 +7,10 @@ import { markWhiteboardUsed, type Whiteboard } from "@/api/whiteboards";
 // Доски приходят от родителя уже отобранными для этого занятия: они привязаны к паре
 // репетитор-ученик или к группе, и запрашивать их на каждую карточку значило бы
 // повторять один и тот же ответ.
-const props = defineProps<{ boards: Whiteboard[]; canManage?: boolean }>();
+// size="lg" - для отдельного блока «Доска» в окнах и карточках, где место есть: досок у
+// ученика обычно одна-две, поэтому там они показаны все сразу крупными кнопками, без
+// сворачивания остальных под «+N».
+const props = defineProps<{ boards: Whiteboard[]; canManage?: boolean; size?: "md" | "lg" }>();
 const emit = defineEmits<{ manage: [] }>();
 
 const expanded = ref(false);
@@ -32,7 +35,43 @@ function onOpen(board: Whiteboard): void {
 </script>
 
 <template>
-  <div v-if="current || canManage" class="flex flex-col gap-1">
+  <div v-if="size === 'lg' && (current || canManage)" class="flex flex-col gap-2" data-boards-lg>
+    <a
+      v-for="(board, index) in sorted"
+      :key="board.id"
+      :href="board.url"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2.5 font-medium transition-colors"
+      :class="
+        index === 0
+          ? 'border-brand-300 bg-brand-50 text-brand-800 hover:bg-brand-100 dark:border-brand-700 dark:bg-brand-900/30 dark:text-brand-200 dark:hover:bg-brand-900/50'
+          : 'border-slate-300 text-slate-700 hover:border-brand-400 dark:border-slate-700 dark:text-slate-200'
+      "
+      @click="onOpen(board)"
+    >
+      <Presentation class="h-5 w-5 shrink-0" />
+      <span class="truncate">{{ boardLabel(board) }}</span>
+    </a>
+    <button
+      v-if="canManage && !current"
+      type="button"
+      class="inline-flex items-center justify-center gap-2 rounded-lg border border-dashed border-brand-400 px-4 py-2.5 font-medium text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/30"
+      @click="emit('manage')"
+    >
+      <Presentation class="h-5 w-5" />Добавить доску
+    </button>
+    <button
+      v-else-if="canManage"
+      type="button"
+      class="inline-flex w-fit items-center gap-1 text-sm text-slate-500 underline"
+      @click="emit('manage')"
+    >
+      <PencilLine class="h-3.5 w-3.5" />изменить доски
+    </button>
+  </div>
+
+  <div v-else-if="current || canManage" class="flex flex-col gap-1">
     <div class="flex items-center gap-1">
       <a
         v-if="current"

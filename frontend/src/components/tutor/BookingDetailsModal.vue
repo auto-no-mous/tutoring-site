@@ -5,7 +5,7 @@ import { computed, ref, toRef } from "vue";
 
 import MeetingLinkModal from "@/components/MeetingLinkModal.vue";
 import StudentHomeworkModal from "@/components/StudentHomeworkModal.vue";
-import WhiteboardLinks from "@/components/WhiteboardLinks.vue";
+import WhiteboardBlock from "@/components/WhiteboardBlock.vue";
 import WhiteboardsModal from "@/components/WhiteboardsModal.vue";
 import LessonNoteEditor from "@/components/tutor/LessonNoteEditor.vue";
 import type { Whiteboard } from "@/api/whiteboards";
@@ -155,10 +155,7 @@ async function onRemove(): Promise<void> {
             </button>
 
             <div v-if="hasStudent" class="grid gap-3 sm:grid-cols-2">
-              <div class="flex flex-col gap-1.5 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-                <span class="text-xs font-medium uppercase tracking-wide text-slate-400">Доска</span>
-                <WhiteboardLinks :boards="whiteboards" can-manage @manage="showWhiteboardsModal = true" />
-              </div>
+              <WhiteboardBlock :boards="whiteboards" can-manage @manage="showWhiteboardsModal = true" />
               <button
                 type="button"
                 class="flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors hover:brightness-95"

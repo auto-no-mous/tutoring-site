@@ -4,6 +4,7 @@ import { computed, onMounted, ref, watch } from "vue";
 
 import { listMyBookings } from "@/api/bookings";
 import { myOccurrences } from "@/api/groups";
+import { myHomework } from "@/api/homework";
 import { listMyWhiteboards, type Whiteboard } from "@/api/whiteboards";
 import BookingCard from "@/components/BookingCard.vue";
 import BookingScheduleGroups from "@/components/BookingScheduleGroups.vue";
@@ -12,9 +13,11 @@ import RescheduleModal from "@/components/RescheduleModal.vue";
 import ScheduleWeekGrid from "@/components/ScheduleWeekGrid.vue";
 import NewBookingModal from "@/components/student/NewBookingModal.vue";
 import ScheduleItemModal from "@/components/student/ScheduleItemModal.vue";
+import StudentBookingDetailsModal from "@/components/student/StudentBookingDetailsModal.vue";
 import { useToastStore } from "@/stores/toast";
 import type { Booking } from "@/types/booking";
 import type { StudentGroupOccurrence } from "@/types/group";
+import type { StudentHomework } from "@/types/homework";
 import { formatDateTimeWithMsk, formatTime, MSK_TIMEZONE } from "@/utils/time";
 import { groupByWeekAndDay, groupIntoCalendarWeeks, isBeforeToday } from "@/utils/scheduleGrouping";
 
@@ -25,6 +28,8 @@ const occurrences = ref<StudentGroupOccurrence[]>([]);
 // Доски привязаны к паре с репетитором или к группе, поэтому грузятся один раз на
 // вкладку, а карточки разбирают список сами.
 const whiteboards = ref<Whiteboard[]>([]);
+// Для блока «Домашнее задание» в окне занятия недельного вида.
+const homework = ref<StudentHomework[]>([]);
 const reschedulingBooking = ref<Booking | null>(null);
 // Запись к своему репетитору прямо отсюда, а не через поиск на главной.
 const showNewBooking = ref(false);
@@ -100,6 +105,20 @@ async function load(): Promise<void> {
   ]);
 }
 
+// Домашка нужна только окну занятия - грузится отдельно, чтобы её сбой не оставил
+// ученика без расписания.
+async function loadHomework(): Promise<void> {
+  try {
+    homework.value = await myHomework();
+  } catch {
+    homework.value = [];
+  }
+}
+
+function homeworkFromTutor(tutorId: string): StudentHomework[] {
+  return homework.value.filter((item) => item.tutor_id === tutorId);
+}
+
 // У ученика карточка индивидуального занятия отбирает доски по репетитору: доска
 // общая для всей их пары, а не для конкретной записи.
 function boardsForTutor(tutorId: string): Whiteboard[] {
@@ -120,7 +139,10 @@ async function onRescheduled(): Promise<void> {
   toast.show("Занятие перенесено");
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadHomework();
+});
 </script>
 
 <template>
@@ -216,23 +238,23 @@ onMounted(load);
       </div>
     </section>
 
+    <StudentBookingDetailsModal
+      v-if="openedItem?.kind === 'booking'"
+      :booking="openedItem"
+      :whiteboards="boardsForTutor(openedItem.tutor_id)"
+      :homework="homeworkFromTutor(openedItem.tutor_id)"
+      @close="openedId = null"
+      @changed="load"
+      @reschedule-requested="requestRescheduleFromModal"
+    />
     <ScheduleItemModal
-      v-if="openedItem"
+      v-else-if="openedItem"
       :start-at="openedItem.start_at"
       :end-at="openedItem.end_at"
-      :is-group="openedItem.kind === 'occurrence'"
+      :is-group="true"
       @close="openedId = null"
     >
-      <BookingCard
-        v-if="openedItem.kind === 'booking'"
-        :booking="openedItem"
-        role="student"
-        :whiteboards="boardsForTutor(openedItem.tutor_id)"
-        @changed="load"
-        @reschedule-requested="requestRescheduleFromModal"
-      />
       <GroupOccurrenceCard
-        v-else
         :occurrence="openedItem"
         :whiteboards="boardsForGroup(openedItem.group_id)"
         @changed="load"

@@ -6,7 +6,7 @@ import { useRouter } from "vue-router";
 
 import { listMembers, updateOccurrence } from "@/api/groups";
 import type { Whiteboard } from "@/api/whiteboards";
-import WhiteboardLinks from "@/components/WhiteboardLinks.vue";
+import WhiteboardBlock from "@/components/WhiteboardBlock.vue";
 import WhiteboardsModal from "@/components/WhiteboardsModal.vue";
 import { useToastStore } from "@/stores/toast";
 import type { GroupMembership, TutorGroupOccurrence } from "@/types/group";
@@ -159,10 +159,7 @@ function openGroups(): void {
             </button>
 
             <div class="grid gap-3 sm:grid-cols-2">
-              <div class="flex flex-col gap-1.5 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-                <span class="text-xs font-medium uppercase tracking-wide text-slate-400">Доска</span>
-                <WhiteboardLinks :boards="whiteboards" can-manage @manage="showWhiteboardsModal = true" />
-              </div>
+              <WhiteboardBlock :boards="whiteboards" can-manage @manage="showWhiteboardsModal = true" />
               <div class="flex flex-col gap-1.5 rounded-lg border border-slate-200 p-3 dark:border-slate-800" data-members>
                 <span class="inline-flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-slate-400">
                   <Users class="h-3.5 w-3.5" />Участники

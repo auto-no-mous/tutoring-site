@@ -7,6 +7,7 @@ import GroupOccurrenceCard from "@/components/GroupOccurrenceCard.vue";
 import BookingsTab from "@/components/student/BookingsTab.vue";
 import NewBookingModal from "@/components/student/NewBookingModal.vue";
 import ScheduleItemModal from "@/components/student/ScheduleItemModal.vue";
+import StudentBookingDetailsModal from "@/components/student/StudentBookingDetailsModal.vue";
 
 const listMyBookings = vi.fn(async (): Promise<unknown[]> => []);
 const myOccurrences = vi.fn(async (): Promise<unknown[]> => []);
@@ -14,6 +15,8 @@ const myOccurrences = vi.fn(async (): Promise<unknown[]> => []);
 vi.mock("@/api/bookings", () => ({ listMyBookings: () => listMyBookings() }));
 vi.mock("@/api/groups", () => ({ myOccurrences: () => myOccurrences(), markOwnNoShow: vi.fn() }));
 vi.mock("@/api/whiteboards", () => ({ listMyWhiteboards: vi.fn(async () => []) }));
+const myHomework = vi.fn(async (): Promise<unknown[]> => []);
+vi.mock("@/api/homework", () => ({ myHomework: () => myHomework() }));
 
 function at(offsetHours: number): { start_at: string; end_at: string } {
   const start = new Date(Date.now() + offsetHours * 3600 * 1000);
@@ -62,7 +65,7 @@ function occurrence(offsetHours: number, overrides: Record<string, unknown> = {}
 function mountTab() {
   setActivePinia(createPinia());
   return mount(BookingsTab, {
-    global: { stubs: { BookingCard: true, GroupOccurrenceCard: true, ScheduleItemModal: { props: ["startAt", "endAt", "isGroup"], template: "<div><slot /></div>" }, RescheduleModal: true, NewBookingModal: true } },
+    global: { stubs: { BookingCard: true, GroupOccurrenceCard: true, ScheduleItemModal: { props: ["startAt", "endAt", "isGroup"], template: "<div><slot /></div>" }, RescheduleModal: true, NewBookingModal: true, StudentBookingDetailsModal: true } },
   });
 }
 
@@ -100,7 +103,7 @@ describe("student BookingsTab: недельный вид", () => {
     expect(wrapper.findAll("[data-group-occurrence]")).toHaveLength(1);
   });
 
-  it("по клику открывает окно с карточкой занятия", async () => {
+  it("по клику открывает окно занятия: групповое - с карточкой, индивидуальное - как у репетитора", async () => {
     localStorage.setItem("student-bookings-layout", "week");
     const wrapper = mountTab();
     await flushPromises();
@@ -114,8 +117,11 @@ describe("student BookingsTab: недельный вид", () => {
     expect(wrapper.findComponent(ScheduleItemModal).exists()).toBe(false);
 
     const bookingRow = wrapper.findAll("[data-day] button").find((b) => b.text().includes("Математика"))!;
+    myHomework.mockResolvedValue([]);
     await bookingRow.trigger("click");
-    expect(wrapper.findComponent(BookingCard).props("booking").id).toBe("bk-2");
+    const modal = wrapper.findComponent(StudentBookingDetailsModal);
+    expect(modal.props("booking").id).toBe("bk-2");
+    expect(wrapper.findComponent(BookingCard).exists()).toBe(false);
   });
 });
 

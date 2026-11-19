@@ -22,8 +22,10 @@ vi.mock("@/api/tutors", () => ({
   getMyLessonTypes: () => getMyLessonTypes(),
 }));
 
+const listTutorRecurringSeries = vi.fn(async (): Promise<unknown[]> => []);
+
 vi.mock("@/api/bookings", () => ({
-  listTutorRecurringSeries: vi.fn(async () => []),
+  listTutorRecurringSeries: () => listTutorRecurringSeries(),
   createManualBooking: () => createManualBooking(),
   stopSeries: vi.fn(async () => ({})),
 }));
@@ -175,11 +177,11 @@ describe("StudentsBlock", () => {
     const wrapper = mountBlock();
     await flushPromises();
 
-    // Ссылка показана текстом, а не кнопкой: её надо видеть целиком.
-    const link = wrapper.find('a[href="https://meet.example.com/room"]');
-    expect(link.exists()).toBe(true);
-    expect(link.text()).toBe("https://meet.example.com/room");
-    expect(wrapper.text()).toContain("Постоянная ссылка на занятие:");
+    // Заметная кнопка, как в карточке занятия, а сам адрес - подписью под ней.
+    const link = wrapper.find("[data-meeting-link]");
+    expect(link.attributes("href")).toBe("https://meet.example.com/room");
+    expect(link.text()).toContain("Перейти на занятие");
+    expect(wrapper.text()).toContain("https://meet.example.com/room");
     expect(wrapper.text()).toContain("Алгебра");
     expect(wrapper.text()).not.toContain("Чужая");
   });
@@ -200,5 +202,46 @@ describe("StudentsBlock", () => {
 
     expect(createManualBooking).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain("Еженедельные занятия не назначены");
+  });
+
+  it("ищет по имени без учёта регистра и «ё»", async () => {
+    getMyStudentsWithStats.mockResolvedValue([
+      student({ id: "a", first_name: "Алёна", last_name: "Смирнова" }),
+      student({ id: "b", first_name: "Борис", last_name: "Петров" }),
+    ]);
+    const wrapper = mountBlock();
+    await flushPromises();
+
+    await wrapper.find('input[type="search"]').setValue("алена смир");
+    expect(wrapper.findAll("[data-student-card]")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Смирнова Алёна");
+
+    await wrapper.find('input[type="search"]').setValue("никто");
+    expect(wrapper.findAll("[data-student-card]")).toHaveLength(0);
+    expect(wrapper.text()).toContain("Никого не нашлось");
+  });
+
+  it("показывает недели серии, пропущенные из-за занятого времени", async () => {
+    listTutorRecurringSeries.mockResolvedValue([
+      {
+        id: "rs-1",
+        tutor_id: "t-1",
+        student_id: "s-1",
+        lesson_type_id: "lt-1",
+        weekday: 1,
+        start_time: "18:00:00",
+        is_active: true,
+        lesson_type_name: "Информатика",
+        student_display_name: "Петров Пётр",
+        skipped_weeks: [{ date: "2026-12-01", conflicts: ["01.12 18:00-19:00 (Сидорова Анна)"] }],
+      },
+    ]);
+    const wrapper = mountBlock();
+    await flushPromises();
+
+    const series = wrapper.find("[data-series]");
+    expect(series.text()).toContain("Вторник, 18:00");
+    expect(series.find("[data-series-conflicts]").text()).toContain("Сидорова Анна");
+    expect(series.find("[data-series-conflicts]").text()).toContain("1 декабря");
   });
 });

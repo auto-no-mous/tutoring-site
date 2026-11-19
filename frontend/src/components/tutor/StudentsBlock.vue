@@ -1,4 +1,18 @@
 <script setup lang="ts">
+import {
+  AlertTriangle,
+  BookOpen,
+  CalendarClock,
+  KeyRound,
+  Link2,
+  Pencil,
+  Plus,
+  Repeat,
+  Search,
+  StickyNote,
+  Trash2,
+  Video,
+} from "lucide-vue-next";
 import { computed, onMounted, ref } from "vue";
 
 import {
@@ -20,11 +34,15 @@ import {
 import { getMyLessonTypes } from "@/api/tutors";
 import { listMyWhiteboards, type Whiteboard } from "@/api/whiteboards";
 import UserAvatar from "@/components/UserAvatar.vue";
-import WhiteboardLinks from "@/components/WhiteboardLinks.vue";
+import WhiteboardBlock from "@/components/WhiteboardBlock.vue";
 import WhiteboardsModal from "@/components/WhiteboardsModal.vue";
 import type { LessonType } from "@/types/tutor";
 import { apiErrorMessage } from "@/utils/apiError";
 import { formatDateTimeWithMsk, mskDateTimeToUtcIso, nextMskDateForWeekday } from "@/utils/time";
+
+// Кнопки действий в шапке карточки.
+const ACTION =
+  "inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1 text-slate-600 transition-colors hover:border-brand-400 dark:border-slate-700 dark:text-slate-300";
 
 const emit = defineEmits<{ created: [student: TutorStudentStats] }>();
 
@@ -102,6 +120,24 @@ const sortedStudents = computed(() => {
   }
 });
 
+// --- Поиск ---------------------------------------------------------------------------
+
+const query = ref("");
+
+/** Регистр и «ё» не должны мешать найти «Алёну» по «алена». */
+function fold(value: string): string {
+  return value.toLocaleLowerCase("ru").replace(/ё/g, "е");
+}
+
+const visibleStudents = computed(() => {
+  const terms = fold(query.value).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return sortedStudents.value;
+  return sortedStudents.value.filter((student) => {
+    const name = fold(fullName(student));
+    return terms.every((term) => name.includes(term));
+  });
+});
+
 // Форма заведения ученика вручную. Почты и пароля здесь нет намеренно: их задаёт сам
 // ученик, если однажды заберёт профиль по ссылке-приглашению.
 const showForm = ref(false);
@@ -129,6 +165,17 @@ const seriesWeekday = ref(0);
 const seriesTime = ref("18:00");
 const seriesLessonTypeId = ref("");
 const isSavingSeries = ref(false);
+
+/** «2026-11-25» -> «ср, 25 ноября» - дата пропущенной недели серии. */
+function formatSkipDate(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    weekday: "short",
+    timeZone: "UTC",
+  });
+}
 
 function seriesFor(studentId: string): TutorRecurringSeries[] {
   return series.value.filter((row) => row.student_id === studentId);
@@ -321,19 +368,27 @@ onMounted(load);
 <template>
   <section>
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-medium">Ученики</h2>
+      <h2 class="text-xl font-semibold">Ученики</h2>
       <div class="flex flex-wrap items-center gap-2">
-        <label class="flex items-center gap-1 text-xs text-slate-500">
-          Сортировка
-          <select
-            v-model="sortKey"
-            class="rounded-md border border-slate-300 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
-          >
-            <option v-for="option in SORTS" :key="option.value" :value="option.value">
-              {{ option.label }}
-            </option>
-          </select>
-        </label>
+        <div class="relative">
+          <Search class="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            v-model="query"
+            type="search"
+            placeholder="Поиск по имени"
+            aria-label="Поиск ученика по имени"
+            class="w-56 rounded-md border border-slate-300 bg-transparent py-1.5 pr-2 pl-8 text-sm dark:border-slate-700"
+          />
+        </div>
+        <select
+          v-model="sortKey"
+          aria-label="Сортировка"
+          class="rounded-md border border-slate-300 bg-transparent px-2 py-1.5 text-sm dark:border-slate-700"
+        >
+          <option v-for="option in SORTS" :key="option.value" :value="option.value">
+            {{ option.label }}
+          </option>
+        </select>
         <button
           type="button"
           class="rounded-md border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-700"
@@ -388,187 +443,304 @@ onMounted(load);
       Учеников пока нет. Они появятся здесь после первой записи — или заведите ученика вручную.
     </p>
 
-    <div v-else class="mt-3 flex flex-col gap-2">
-      <div
-        v-for="student in sortedStudents"
+    <p v-else-if="visibleStudents.length === 0" class="mt-3 text-sm text-slate-400">
+      Никого не нашлось по запросу «{{ query.trim() }}».
+    </p>
+
+    <div v-else class="mt-4 flex flex-col gap-4">
+      <article
+        v-for="student in visibleStudents"
         :key="student.id"
-        class="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800"
+        data-student-card
+        class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="flex items-center gap-3">
-            <UserAvatar :photo-url="student.photo_url" :name="student.first_name" />
-            <div>
-              <RouterLink :to="`/students/${student.id}`" class="font-medium hover:underline">
+        <!-- Шапка: кто это и что с ним можно сделать. -->
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex items-center gap-4">
+            <UserAvatar :photo-url="student.photo_url" :name="student.first_name" size="lg" />
+            <div class="flex flex-col gap-1">
+              <RouterLink :to="`/students/${student.id}`" class="text-lg font-semibold hover:underline">
                 {{ fullName(student) }}
               </RouterLink>
-              <span v-if="student.grade" class="text-slate-500 dark:text-slate-400"> · {{ student.grade }}-й класс</span>
-              <span
-                v-if="student.is_managed"
-                class="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                title="Профиль заведён вами: ученик пока не может войти на сайт"
-              >
-                без аккаунта
-              </span>
+              <div class="flex flex-wrap items-center gap-1.5 text-sm">
+                <span
+                  v-if="student.grade"
+                  class="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                >
+                  {{ student.grade }}-й класс
+                </span>
+                <span
+                  v-if="student.is_managed"
+                  class="rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+                  title="Профиль заведён вами: ученик пока не может войти на сайт"
+                >
+                  без аккаунта
+                </span>
+              </div>
             </div>
           </div>
-          <div class="flex flex-wrap gap-2 text-xs">
-            <button type="button" class="text-slate-500 underline" @click="toggleNote(student)">
-              {{ student.note ? "Примечание" : "+ Примечание" }}
-            </button>
-            <button type="button" class="text-slate-500 underline" @click="openSeriesForm(student)">
-              {{ openSeriesStudentId === student.id ? "Отмена" : "+ Еженедельное занятие" }}
-            </button>
-            <button type="button" class="text-slate-500 underline" @click="boardsModalStudentId = student.id">
-              Доски
+          <div class="flex flex-wrap gap-1.5 text-sm">
+            <button type="button" :class="ACTION" @click="toggleNote(student)">
+              <StickyNote class="h-4 w-4" />{{ student.note ? "Примечание" : "+ Примечание" }}
             </button>
             <template v-if="student.is_managed">
-              <button type="button" class="text-slate-500 underline" @click="startEdit(student)">Изменить</button>
-              <button type="button" class="text-slate-500 underline" @click="makeClaimLink(student)">
-                {{ copiedId === student.id ? "Ссылка скопирована" : "Ссылка для входа" }}
+              <button type="button" :class="ACTION" @click="startEdit(student)">
+                <Pencil class="h-4 w-4" />Изменить
               </button>
-              <button type="button" class="text-red-600 underline dark:text-red-400" @click="remove(student)">Удалить</button>
+              <button type="button" :class="ACTION" @click="makeClaimLink(student)">
+                <KeyRound class="h-4 w-4" />{{ copiedId === student.id ? "Ссылка скопирована" : "Ссылка для входа" }}
+              </button>
+              <button
+                type="button"
+                :class="[ACTION, 'text-red-600 hover:border-red-300 dark:text-red-400']"
+                title="Удалить ученика"
+                aria-label="Удалить ученика"
+                @click="remove(student)"
+              >
+                <Trash2 class="h-4 w-4" />
+              </button>
             </template>
           </div>
         </div>
 
-        <!-- Постоянная ссылка на занятие и доски - то, что репетитор открывает перед
-             занятием чаще всего; в карточке ученика им самое место. Ссылка показана
-             текстом, а не кнопкой: её надо видеть целиком и уметь скопировать. -->
-        <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-          <template v-if="editingLinkId === student.id">
-            <span class="text-slate-500">Постоянная ссылка на занятие:</span>
-            <input
-              v-model="linkDraft"
-              type="url"
-              placeholder="https://…"
-              class="w-64 rounded-md border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
-              @keydown.enter.prevent="saveLink(student)"
-            />
-            <button type="button" class="rounded-md bg-brand-500 px-2 py-1 text-white" @click="saveLink(student)">
-              Сохранить
-            </button>
-            <button type="button" class="text-slate-500 underline" @click="editingLinkId = null">
-              Отмена
-            </button>
-            <span class="w-full text-slate-400">
-              Ссылка проставится во все запланированные занятия с этим учеником и во все новые. Пустое поле уберёт её.
-            </span>
-          </template>
-          <template v-else>
-            <span class="text-slate-500">Постоянная ссылка на занятие:</span>
-            <a
-              v-if="student.meeting_link"
-              :href="student.meeting_link"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="max-w-full truncate text-brand-700 underline underline-offset-2 dark:text-brand-300"
-            >
-              {{ student.meeting_link }}
-            </a>
-            <span v-else class="text-slate-400">не задана</span>
-            <button type="button" class="text-slate-500 underline" @click="startEditLink(student)">
-              {{ student.meeting_link ? "изменить" : "указать" }}
-            </button>
-          </template>
-        </div>
-
-        <div v-if="boardsFor(student.id).length > 0" class="mt-2">
-          <WhiteboardLinks :boards="boardsFor(student.id)" />
-        </div>
-
-        <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-          <span>занятий: {{ student.lessons_held }}</span>
-          <span v-if="student.no_shows > 0">пропусков: {{ student.no_shows }}</span>
-          <span v-if="student.next_lesson_at">ближайшее: {{ formatDateTimeWithMsk(student.next_lesson_at) }}</span>
-          <span v-else-if="student.last_lesson_at">последнее: {{ formatDateTimeWithMsk(student.last_lesson_at) }}</span>
-          <span v-if="student.homework_done + student.homework_pending > 0">
-            домашних заданий: {{ student.homework_done }} сдано, {{ student.homework_pending }} нет
-          </span>
-        </div>
-
-        <div v-if="seriesFor(student.id).length > 0" class="mt-2 flex flex-col gap-1">
-          <div
-            v-for="row in seriesFor(student.id)"
-            :key="row.id"
-            class="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300"
-          >
-            <span>
-              Еженедельно: {{ WEEKDAYS[row.weekday].toLowerCase() }}, {{ row.start_time.slice(0, 5) }} (МСК) —
-              {{ row.lesson_type_name }}
-            </span>
-            <button type="button" class="text-slate-500 underline" @click="stopOneSeries(row)">Остановить</button>
-          </div>
-        </div>
-
-        <div
-          v-if="openSeriesStudentId === student.id"
-          class="mt-2 flex flex-col gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800"
+        <!-- Примечание - сразу под именем: это то, что репетитор хотел себе напомнить. -->
+        <p
+          v-if="student.note && openNoteId !== student.id"
+          class="mt-4 rounded-lg bg-amber-50 px-4 py-3 whitespace-pre-wrap text-slate-700 dark:bg-amber-900/20 dark:text-slate-200"
         >
-          <div class="flex flex-wrap items-end gap-2">
-            <label class="flex flex-col gap-1 text-xs">
-              День недели
-              <select v-model.number="seriesWeekday" class="rounded-md border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700">
-                <option v-for="(day, index) in WEEKDAYS" :key="index" :value="index">{{ day }}</option>
-              </select>
-            </label>
-            <label class="flex flex-col gap-1 text-xs">
-              Время (МСК)
-              <input v-model="seriesTime" type="time" class="rounded-md border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700" />
-            </label>
-            <label class="flex flex-col gap-1 text-xs">
-              Тип занятия
-              <select v-model="seriesLessonTypeId" class="rounded-md border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700">
-                <option v-for="type in lessonTypes" :key="type.id" :value="type.id">
-                  {{ type.name }} ({{ type.duration_minutes }} мин)
-                </option>
-              </select>
-            </label>
-            <button
-              type="button"
-              :disabled="isSavingSeries || !seriesLessonTypeId"
-              class="rounded-md bg-brand-500 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-              @click="createSeries(student)"
-            >
-              Назначить
-            </button>
-          </div>
-          <span class="text-xs text-slate-400">
-            Первое занятие — в ближайший {{ WEEKDAYS[seriesWeekday].toLowerCase() }}, дальше каждую неделю.
-            Занятия создаются на 8 недель вперёд; недели, где время уже занято, пропускаются.
-          </span>
-        </div>
-
-        <p v-if="student.note && openNoteId !== student.id" class="mt-2 whitespace-pre-wrap text-slate-600 dark:text-slate-300">
           {{ student.note }}
         </p>
-
-        <div v-if="openNoteId === student.id" class="mt-2 flex flex-col gap-2">
+        <div v-if="openNoteId === student.id" class="mt-4 flex flex-col gap-2">
           <textarea
             v-model="noteDrafts[student.id]"
             rows="3"
             maxlength="2000"
             placeholder="Например: повторить системы счисления на следующем занятии"
-            class="w-full rounded-md border border-slate-300 bg-transparent px-2 py-1.5 dark:border-slate-700"
+            class="w-full rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
           ></textarea>
           <div class="flex items-center gap-2">
-            <button type="button" class="rounded-md bg-brand-500 px-3 py-1 text-xs text-white" @click="saveNote(student)">
+            <button type="button" class="rounded-md bg-brand-500 px-3 py-1.5 text-sm text-white" @click="saveNote(student)">
               Сохранить
             </button>
-            <span class="text-xs text-slate-400">Видно только вам. Пустое поле удалит примечание.</span>
+            <span class="text-sm text-slate-400">Видно только вам. Пустое поле удалит примечание.</span>
           </div>
         </div>
 
-        <div v-if="claimLinks[student.id]" class="mt-2 flex flex-col gap-1">
-          <span class="text-xs text-slate-400">
+        <div v-if="claimLinks[student.id]" class="mt-4 flex flex-col gap-1">
+          <span class="text-sm text-slate-500">
             Отправьте ссылку ученику — по ней он задаст себе вход и получит этот профиль вместе со всеми занятиями. Ссылка действует 30 дней.
           </span>
           <input
             :value="claimLinks[student.id]"
             readonly
-            class="w-full rounded-md border border-slate-300 bg-slate-50 px-2 py-1 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800"
+            class="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           />
         </div>
-      </div>
+
+        <!-- Занятие и доска - то, что открывают перед каждым уроком; оформлены так же,
+             как в карточке занятия недельного расписания. -->
+        <div class="mt-4 grid gap-3 md:grid-cols-2">
+          <div class="flex min-w-0 flex-col gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <span class="text-xs font-medium tracking-wide text-slate-400 uppercase">Постоянная ссылка на занятие</span>
+            <template v-if="editingLinkId === student.id">
+              <input
+                v-model="linkDraft"
+                type="url"
+                placeholder="https://…"
+                class="w-full rounded-md border border-slate-300 bg-transparent px-3 py-1.5 text-sm dark:border-slate-700"
+                @keydown.enter.prevent="saveLink(student)"
+              />
+              <div class="flex items-center gap-2 text-sm">
+                <button type="button" class="rounded-md bg-brand-500 px-3 py-1.5 text-white" @click="saveLink(student)">
+                  Сохранить
+                </button>
+                <button type="button" class="text-slate-500 underline" @click="editingLinkId = null">Отмена</button>
+              </div>
+              <span class="text-xs text-slate-400">
+                Ссылка проставится во все запланированные занятия с этим учеником и во все новые. Пустое поле уберёт её.
+              </span>
+            </template>
+            <template v-else-if="student.meeting_link">
+              <a
+                :href="student.meeting_link"
+                target="_blank"
+                rel="noopener noreferrer"
+                data-meeting-link
+                class="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 font-medium text-white transition-colors hover:bg-brand-600"
+              >
+                <Video class="h-5 w-5" />Перейти на занятие
+              </a>
+              <div class="flex min-w-0 items-center gap-2 text-sm">
+                <span class="truncate text-slate-500" :title="student.meeting_link">{{ student.meeting_link }}</span>
+                <button
+                  type="button"
+                  class="inline-flex shrink-0 items-center gap-1 text-slate-500 underline"
+                  @click="startEditLink(student)"
+                >
+                  <Link2 class="h-3.5 w-3.5" />изменить
+                </button>
+              </div>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="inline-flex items-center justify-center gap-2 rounded-lg border border-dashed border-brand-400 px-4 py-2.5 font-medium text-brand-700 transition-colors hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/30"
+              @click="startEditLink(student)"
+            >
+              <Video class="h-5 w-5" />Указать ссылку на занятие
+            </button>
+          </div>
+
+          <WhiteboardBlock :boards="boardsFor(student.id)" can-manage @manage="boardsModalStudentId = student.id" />
+        </div>
+
+        <!-- Цифры по ученику - плитками, чтобы читались с одного взгляда. -->
+        <div class="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4" data-student-stats>
+          <div class="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
+            <div class="text-xs text-slate-500 dark:text-slate-400">Проведено занятий</div>
+            <div class="text-2xl font-semibold">{{ student.lessons_held }}</div>
+          </div>
+          <div
+            class="rounded-lg px-3 py-2.5"
+            :class="student.no_shows > 0 ? 'bg-red-50 dark:bg-red-900/20' : 'bg-slate-50 dark:bg-slate-800/60'"
+          >
+            <div class="text-xs text-slate-500 dark:text-slate-400">Пропусков</div>
+            <div class="text-2xl font-semibold" :class="{ 'text-red-700 dark:text-red-300': student.no_shows > 0 }">
+              {{ student.no_shows }}
+            </div>
+          </div>
+          <div class="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
+            <div class="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+              <BookOpen class="h-3.5 w-3.5" />Домашние задания
+            </div>
+            <div v-if="student.homework_done + student.homework_pending > 0" class="flex flex-wrap items-baseline gap-x-2">
+              <span class="text-2xl font-semibold">{{ student.homework_done }}</span>
+              <span class="text-sm text-slate-500">сдано</span>
+              <span v-if="student.homework_pending > 0" class="text-sm text-amber-700 dark:text-amber-300">
+                · {{ student.homework_pending }} не сдано
+              </span>
+            </div>
+            <div v-else class="text-2xl text-slate-300 dark:text-slate-600">—</div>
+          </div>
+          <div class="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
+            <div class="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+              <CalendarClock class="h-3.5 w-3.5" />{{ student.next_lesson_at ? "Ближайшее занятие" : "Последнее занятие" }}
+            </div>
+            <div v-if="student.next_lesson_at ?? student.last_lesson_at" class="mt-1 font-medium">
+              {{ formatDateTimeWithMsk((student.next_lesson_at ?? student.last_lesson_at)!) }}
+            </div>
+            <div v-else class="text-2xl text-slate-300 dark:text-slate-600">—</div>
+          </div>
+        </div>
+
+        <!-- Еженедельные занятия: каждая серия - своей плашкой, пропуски под ней. -->
+        <div class="mt-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium tracking-wide text-slate-400 uppercase">Еженедельные занятия</span>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-sm text-brand-700 hover:underline dark:text-brand-300"
+              @click="openSeriesForm(student)"
+            >
+              <template v-if="openSeriesStudentId === student.id">Отмена</template>
+              <template v-else><Plus class="h-4 w-4" />Еженедельное занятие</template>
+            </button>
+          </div>
+
+          <p
+            v-if="seriesFor(student.id).length === 0 && openSeriesStudentId !== student.id"
+            class="mt-1 text-sm text-slate-400"
+          >
+            Нет — занятия назначаются по одному.
+          </p>
+
+          <div v-if="seriesFor(student.id).length > 0" class="mt-2 flex flex-col gap-2">
+            <div
+              v-for="row in seriesFor(student.id)"
+              :key="row.id"
+              data-series
+              class="rounded-lg border px-4 py-3"
+              :class="
+                row.skipped_weeks.length > 0
+                  ? 'border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-900/10'
+                  : 'border-brand-200 bg-brand-50/50 dark:border-brand-900 dark:bg-brand-900/10'
+              "
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                  <span class="rounded-full bg-white p-2 text-brand-600 shadow-sm dark:bg-slate-800 dark:text-brand-300">
+                    <Repeat class="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div class="font-medium">
+                      {{ WEEKDAYS[row.weekday] }}, {{ row.start_time.slice(0, 5) }}
+                      <span class="font-normal text-slate-500">МСК</span>
+                    </div>
+                    <div class="text-sm text-slate-500">{{ row.lesson_type_name }}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="rounded-md border border-slate-300 bg-white px-3 py-1 text-sm text-slate-600 transition-colors hover:border-red-300 hover:text-red-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                  @click="stopOneSeries(row)"
+                >
+                  Остановить
+                </button>
+              </div>
+              <div
+                v-if="row.skipped_weeks.length > 0"
+                data-series-conflicts
+                class="mt-3 flex flex-col gap-1 border-t border-amber-200 pt-2 text-sm dark:border-amber-800"
+              >
+                <span class="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-200">
+                  <AlertTriangle class="h-4 w-4" />Недели без занятия — время занято:
+                </span>
+                <span v-for="week in row.skipped_weeks" :key="week.date" class="text-slate-700 dark:text-slate-300">
+                  {{ formatSkipDate(week.date) }} — {{ week.conflicts.join("; ") }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-if="openSeriesStudentId === student.id"
+            class="mt-2 flex flex-col gap-2 rounded-lg border border-slate-200 p-4 dark:border-slate-800"
+          >
+            <div class="flex flex-wrap items-end gap-2">
+              <label class="flex flex-col gap-1 text-sm">
+                День недели
+                <select v-model.number="seriesWeekday" class="rounded-md border border-slate-300 bg-transparent px-2 py-1.5 dark:border-slate-700">
+                  <option v-for="(day, index) in WEEKDAYS" :key="index" :value="index">{{ day }}</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1 text-sm">
+                Время (МСК)
+                <input v-model="seriesTime" type="time" class="rounded-md border border-slate-300 bg-transparent px-2 py-1.5 dark:border-slate-700" />
+              </label>
+              <label class="flex flex-col gap-1 text-sm">
+                Тип занятия
+                <select v-model="seriesLessonTypeId" class="rounded-md border border-slate-300 bg-transparent px-2 py-1.5 dark:border-slate-700">
+                  <option v-for="type in lessonTypes" :key="type.id" :value="type.id">
+                    {{ type.name }} ({{ type.duration_minutes }} мин)
+                  </option>
+                </select>
+              </label>
+              <button
+                type="button"
+                :disabled="isSavingSeries || !seriesLessonTypeId"
+                class="rounded-md bg-brand-500 px-4 py-1.5 text-white disabled:opacity-50"
+                @click="createSeries(student)"
+              >
+                Назначить
+              </button>
+            </div>
+            <span class="text-sm text-slate-400">
+              Первое занятие — в ближайший {{ WEEKDAYS[seriesWeekday].toLowerCase() }}, дальше каждую неделю.
+              Занятия создаются на 8 недель вперёд; недели, где время уже занято, пропускаются.
+            </span>
+          </div>
+        </div>
+      </article>
     </div>
 
     <WhiteboardsModal

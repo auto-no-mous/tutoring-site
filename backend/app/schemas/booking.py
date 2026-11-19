@@ -137,9 +137,19 @@ class RecurringSeriesDetailOut(RecurringSeriesOut):
     tutor_display_name: str
 
 
+class SeriesSkippedWeek(BaseModel):
+    """Неделя серии, на которую занятие не встало: время занято другим."""
+
+    date: dt.date
+    conflicts: list[str]
+
+
 class TutorRecurringSeriesOut(RecurringSeriesOut):
     """То же для блока «Ученики» в статистике: там серия подписывается учеником, а не
     репетитором - он и так знает, чьи это занятия."""
 
     lesson_type_name: str
     student_display_name: str
+    # Ближайшие недели (в пределах горизонта серии), где занятия нет, потому что это
+    # время заняла другая запись или группа: серия пропускает их молча.
+    skipped_weeks: list[SeriesSkippedWeek] = []

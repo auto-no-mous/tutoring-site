@@ -407,6 +407,40 @@ async def test_tutor_assigns_weekly_series_outside_own_grid(client: AsyncClient)
     ).weekday()
 
 
+async def test_series_lists_weeks_skipped_because_the_time_is_taken(client: AsyncClient) -> None:
+    """Серия молча пропускает недели, где время занято, - репетитор должен видеть, какие
+    и чем."""
+    tutor = await _register(client, "series-skip@example.com", "tutor")
+    student = await _create_student(client, tutor)
+    other = await _create_student(client, tutor, first_name="Анна", last_name="Сидорова")
+    lesson_type_id = await _weekly_lesson_type(client, tutor)
+    start = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)).replace(
+        minute=0, second=0, microsecond=0
+    )
+
+    def lesson(student_id: str, at: dt.datetime, weekly: bool) -> dict:
+        return {
+            "student_id": student_id,
+            "lesson_type_id": lesson_type_id,
+            "start_at": at.isoformat(),
+            "end_at": (at + dt.timedelta(minutes=60)).isoformat(),
+            "repeat_weekly": weekly,
+        }
+
+    # Через две недели это время уже отдано другому ученику.
+    taken_at = start + dt.timedelta(weeks=2)
+    resp = await client.post("/api/v1/bookings/manual", headers=tutor["headers"], json=lesson(other["id"], taken_at, False))
+    assert resp.status_code == 201, resp.text
+    resp = await client.post("/api/v1/bookings/manual", headers=tutor["headers"], json=lesson(student["id"], start, True))
+    assert resp.status_code == 201, resp.text
+
+    series = (await client.get("/api/v1/bookings/series/tutor", headers=tutor["headers"])).json()
+    skipped = series[0]["skipped_weeks"]
+    msk = __import__("zoneinfo").ZoneInfo("Europe/Moscow")
+    assert [week["date"] for week in skipped] == [taken_at.astimezone(msk).date().isoformat()]
+    assert "Сидорова Анна" in skipped[0]["conflicts"][0]
+
+
 async def test_tutor_can_stop_series_of_managed_student(client: AsyncClient) -> None:
     """Ученик без аккаунта остановить серию не может - это делает репетитор."""
     tutor = await _register(client, "series-tutor2@example.com", "tutor")

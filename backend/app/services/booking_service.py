@@ -1234,14 +1234,16 @@ async def stop_recurring_series(db: AsyncSession, series: RecurringSeries, actor
 
 
 async def list_active_series_for_tutor(db: AsyncSession, tutor_id: uuid.UUID) -> list[dict]:
-    """Действующие еженедельные серии репетитора - для блока «Ученики» в статистике."""
+    """Действующие еженедельные серии репетитора с пропущенными из-за занятости неделями."""
     result = await db.execute(
-        select(RecurringSeries, LessonType.name, User.display_name)
+        select(RecurringSeries, LessonType, User.display_name)
         .join(LessonType, LessonType.id == RecurringSeries.lesson_type_id)
         .join(User, User.id == RecurringSeries.student_id)
         .where(RecurringSeries.tutor_id == tutor_id, RecurringSeries.is_active.is_(True))
         .order_by(RecurringSeries.weekday, RecurringSeries.start_time)
     )
+    rows = result.all()
+    tutor = await db.get(TutorProfile, tutor_id) if rows else None
     return [
         {
             "id": series.id,
@@ -1251,11 +1253,47 @@ async def list_active_series_for_tutor(db: AsyncSession, tutor_id: uuid.UUID) ->
             "weekday": series.weekday,
             "start_time": series.start_time,
             "is_active": series.is_active,
-            "lesson_type_name": lesson_type_name,
+            "lesson_type_name": lesson_type.name,
             "student_display_name": student_display_name,
+            "skipped_weeks": await _skipped_weeks(db, tutor, series, lesson_type) if tutor else [],
         }
-        for series, lesson_type_name, student_display_name in result.all()
+        for series, lesson_type, student_display_name in rows
     ]
+
+
+async def _skipped_weeks(
+    db: AsyncSession, tutor: TutorProfile, series: RecurringSeries, lesson_type: LessonType
+) -> list[dict]:
+    """Будущие недели серии (до горизонта продления), где её занятия нет, а время
+    занято чем-то другим.
+
+    Серия такие недели пропускает молча (generate_recurring_occurrences), и без этого
+    списка репетитор узнал бы о дыре, только наткнувшись на неё в расписании. Недели,
+    где занятие серии было и его отменили или перенесли, - не пропуск: запись серии на
+    это время есть, просто в другом статусе.
+    """
+    starts = await db.execute(select(Booking.start_at).where(Booking.recurring_series_id == series.id))
+    taken = {ensure_aware(start) for start in starts.scalars().all()}
+    if not taken:
+        return []
+
+    now = utcnow()
+    first_msk = min(taken).astimezone(MSK).date()
+    today_msk = now.astimezone(MSK).date()
+    horizon = today_msk + dt.timedelta(weeks=RECURRING_WEEKS_AHEAD)
+    day = max(today_msk, first_msk)
+    day += dt.timedelta(days=(series.weekday - day.weekday()) % 7)
+
+    skipped: list[dict] = []
+    while day <= horizon:
+        start_utc = dt.datetime.combine(day, series.start_time, tzinfo=MSK).astimezone(dt.timezone.utc)
+        if start_utc > now and start_utc not in taken:
+            end_utc = start_utc + dt.timedelta(minutes=lesson_type.duration_minutes)
+            conflicts = await describe_conflicts(db, tutor, start_utc, end_utc)
+            if conflicts:
+                skipped.append({"date": day, "conflicts": conflicts})
+        day += dt.timedelta(weeks=1)
+    return skipped
 
 
 async def list_active_series_for_student(db: AsyncSession, student_id: uuid.UUID) -> list[dict]:
