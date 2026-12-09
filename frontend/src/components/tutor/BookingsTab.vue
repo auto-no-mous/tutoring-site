@@ -61,11 +61,10 @@ const reschedulingBooking = ref<Booking | null>(null);
 const students = ref<TutorStudent[]>([]);
 const groups = ref<Group[]>([]);
 const lessonTypes = ref<LessonType[]>([]);
-const visibleCount = ref(20);
 const selectedKey = ref(""); // "" = <Пусто> (personal time block)
 
 // Отдельное значение в том же списке: ученика, который не хочет регистрироваться,
-// заводит сам репетитор, и удобнее это делать прямо здесь, а не уходя в статистику.
+// заводит сам репетитор прямо в форме записи.
 const NEW_STUDENT_KEY = "new-student";
 const newStudentLastName = ref("");
 const newStudentFirstName = ref("");
@@ -83,8 +82,7 @@ async function createStudentInline(): Promise<void> {
       patronymic: newStudentPatronymic.value.trim() || null,
       grade: newStudentGrade.value,
     });
-    students.value = await getMyStudents();
-    // Сразу выбираем созданного: за этим репетитор сюда и пришёл.
+    students.value.push(created);
     selectedKey.value = `student:${created.id}`;
     newStudentLastName.value = "";
     newStudentFirstName.value = "";
@@ -130,14 +128,8 @@ const pickerEntries = computed<PickerEntry[]>(() => {
   return [...studentEntries, ...groupEntries].sort((a, b) => b.recencyMs - a.recencyMs);
 });
 
-const visibleEntries = computed(() => pickerEntries.value.slice(0, visibleCount.value));
-const hasMoreEntries = computed(() => visibleCount.value < pickerEntries.value.length);
 const selectedEntry = computed(() => pickerEntries.value.find((e) => e.key === selectedKey.value) ?? null);
 const isGroupSelected = computed(() => selectedEntry.value?.kind === "group");
-
-function loadMoreEntries(): void {
-  visibleCount.value += 20;
-}
 
 // --- Duration ----------------------------------------------------------------------
 
@@ -430,7 +422,6 @@ async function load(): Promise<void> {
 
 function resetForm(): void {
   selectedKey.value = "";
-  visibleCount.value = 20;
   date.value = "";
   manualDate.value = "";
   manualTime.value = "";
@@ -572,16 +563,8 @@ onMounted(load);
             <select v-model="selectedKey" class="w-64 rounded-md border border-slate-300 bg-transparent px-2 py-1.5 dark:border-slate-700">
               <option value="">&lt;Пусто&gt; (для блока времени)</option>
               <option :value="NEW_STUDENT_KEY">+ Создать нового ученика</option>
-              <option v-for="entry in visibleEntries" :key="entry.key" :value="entry.key">{{ entry.label }}</option>
+              <option v-for="entry in pickerEntries" :key="entry.key" :value="entry.key">{{ entry.label }}</option>
             </select>
-            <button
-              v-if="hasMoreEntries"
-              type="button"
-              class="self-start text-xs text-slate-500 underline"
-              @click="loadMoreEntries"
-            >
-              Показать ещё 20
-            </button>
           </label>
 
           <div
@@ -589,7 +572,7 @@ onMounted(load);
             class="flex w-full flex-col gap-2 rounded-md border border-slate-200 p-3 dark:border-slate-800"
           >
             <span class="text-sm text-slate-500">
-              Ученик без аккаунта: он не регистрируется, но его можно записывать на занятия и добавлять в группы. Позже он сможет забрать профиль себе — ссылка выдаётся в «Статистике».
+              Ученика без аккаунта можно записывать на занятия и добавлять в группы. Позже он сможет получить доступ к профилю по ссылке с вкладки «Ученики».
             </span>
             <div class="flex flex-wrap gap-2">
               <input v-model="newStudentLastName" placeholder="Фамилия" class="w-40 rounded-md border border-slate-300 bg-transparent px-2 py-1.5 text-sm dark:border-slate-700" />

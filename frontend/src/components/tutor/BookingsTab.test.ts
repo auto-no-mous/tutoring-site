@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getMyStudents } from "@/api/tutors";
+import { createManagedStudent, getMyStudents } from "@/api/tutors";
 import BookingCard from "@/components/BookingCard.vue";
 import BookingDetailsModal from "@/components/tutor/BookingDetailsModal.vue";
 import BookingsTab from "@/components/tutor/BookingsTab.vue";
@@ -130,7 +130,46 @@ async function fillForm(wrapper: ReturnType<typeof mountTab>): Promise<void> {
 describe("BookingsTab: ручная запись", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getMyStudents).mockResolvedValue([]);
     createManualBooking.mockResolvedValue({});
+  });
+
+  it("выбирает нового ученика без аккаунта и показывает его при следующей записи даже после первых 20 строк", async () => {
+    const students = Array.from({ length: 20 }, (_, i) => ({
+      id: `student-${i}`, first_name: "Иван", last_name: `Ученик ${i}`,
+      grade: null, last_lesson_at: "2026-01-05T12:00:00Z",
+    }));
+    const created = {
+      id: "new-id", first_name: "Мария", last_name: "Иванова", patronymic: null, grade: 7,
+      is_managed: true, has_login: false, photo_url: null, note: null, meeting_link: null,
+      lessons_held: 0, no_shows: 0, homework_done: 0, homework_pending: 0,
+      last_lesson_at: null, next_lesson_at: null,
+    };
+    vi.mocked(getMyStudents).mockResolvedValueOnce(students).mockResolvedValue([...students, created]);
+    vi.mocked(createManagedStudent).mockResolvedValueOnce(created);
+
+    const wrapper = mountTab();
+    await flushPromises();
+    await fillForm(wrapper);
+    const picker = wrapper.get("form select");
+    await picker.setValue("new-student");
+    await wrapper.get('input[placeholder="Фамилия"]').setValue("Иванова");
+    await wrapper.get('input[placeholder="Имя"]').setValue("Мария");
+    await wrapper.get('input[placeholder="Отчество"] + select').setValue("7");
+    await wrapper.findAll("button").find((b) => b.text() === "Создать и выбрать")!.trigger("click");
+    await flushPromises();
+
+    expect(picker.get("option:checked").text()).toBe("Иванова Мария, 7-й класс");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(createManualBooking).toHaveBeenCalledWith(expect.objectContaining({ student_id: created.id }));
+    wrapper.unmount();
+
+    const reopened = mountTab();
+    await flushPromises();
+    await reopened.findAll("button").find((b) => b.text().includes("Резерв / запись вручную"))!.trigger("click");
+    expect(reopened.get('form option[value="student:new-id"]').text()).toBe("Иванова Мария, 7-й класс");
+    reopened.unmount();
   });
 
   it("отправляет allow_overlap булевым, а не событием формы", async () => {
