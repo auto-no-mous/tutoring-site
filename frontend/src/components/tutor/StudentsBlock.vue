@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import axios from "axios";
 import {
   AlertTriangle,
   BookOpen,
@@ -13,6 +14,7 @@ import {
   Trash2,
   Video,
 } from "lucide-vue-next";
+import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onMounted, ref } from "vue";
 
 import {
@@ -191,29 +193,32 @@ async function openSeriesForm(student: TutorStudentStats): Promise<void> {
   seriesLessonTypeId.value = lessonTypes.value[0]?.id ?? "";
 }
 
+const seriesOverlap = ref<{ payload: Parameters<typeof createManualBooking>[0]; conflicts: string[] } | null>(null);
+
 async function createSeries(student: TutorStudentStats): Promise<void> {
   const lessonType = lessonTypes.value.find((t) => t.id === seriesLessonTypeId.value);
   if (!lessonType) {
     error.value = "Сначала добавьте тип индивидуального занятия во вкладке «Расписание»";
     return;
   }
+  const start = mskDateTimeToUtcIso(nextMskDateForWeekday(seriesWeekday.value, seriesTime.value), seriesTime.value);
+  const end = new Date(Date.parse(start) + lessonType.duration_minutes * 60000).toISOString();
+  await saveSeries({
+    student_id: student.id,
+    lesson_type_id: lessonType.id,
+    start_at: start,
+    end_at: end,
+    repeat_weekly: true,
+    allow_overlap: false,
+  });
+}
+
+async function saveSeries(payload: Parameters<typeof createManualBooking>[0]): Promise<void> {
+  seriesOverlap.value = null;
   error.value = "";
   isSavingSeries.value = true;
   try {
-    const startIso = mskDateTimeToUtcIso(
-      nextMskDateForWeekday(seriesWeekday.value, seriesTime.value),
-      seriesTime.value,
-    );
-    const endIso = new Date(
-      new Date(startIso).getTime() + lessonType.duration_minutes * 60000,
-    ).toISOString();
-    const booking = await createManualBooking({
-      student_id: student.id,
-      lesson_type_id: lessonType.id,
-      start_at: startIso,
-      end_at: endIso,
-      repeat_weekly: true,
-    });
+    const booking = await createManualBooking(payload);
     // Первое занятие встало, а на следующих неделях время занято другими - повтора
     // нет, и молча показать «готово» было бы неправдой.
     if (booking.recurring_created === 0) {
@@ -223,7 +228,12 @@ async function createSeries(student: TutorStudentStats): Promise<void> {
     openSeriesStudentId.value = null;
     await load();
   } catch (err) {
-    error.value = apiErrorMessage(err, "Не удалось назначить занятие");
+    const detail = axios.isAxiosError(err) && err.response?.status === 409 ? err.response.data?.detail : null;
+    if (detail?.code === "series_overlap" && Array.isArray(detail.conflicts)) {
+      seriesOverlap.value = { payload, conflicts: detail.conflicts };
+    } else {
+      error.value = apiErrorMessage(err, "Не удалось назначить занятие");
+    }
   } finally {
     isSavingSeries.value = false;
   }
@@ -752,4 +762,25 @@ onMounted(load);
       @close="boardsModalStudentId = null"
     />
   </section>
+  <DialogRoot v-if="seriesOverlap" :open="true" @update:open="(open) => !open && (seriesOverlap = null)">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-black/50" />
+      <DialogContent class="surface-card fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 p-5">
+        <DialogTitle class="text-lg font-semibold">Накладки в еженедельной серии</DialogTitle>
+        <DialogDescription class="mt-2 text-sm">
+          Эти занятия пересекаются с выбранным временем. Если продолжить, серия сможет накладываться
+          на другие занятия и при автоматическом продлении.
+        </DialogDescription>
+        <ul class="mt-3 max-h-56 list-disc overflow-auto pl-5 text-sm">
+          <li v-for="conflict in seriesOverlap.conflicts" :key="conflict">{{ conflict }}</li>
+        </ul>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button type="button" class="btn-outline" @click="seriesOverlap = null">Вернуться</button>
+          <button type="button" class="btn-primary" @click="saveSeries({ ...seriesOverlap.payload, allow_overlap: true })">
+            Всё равно назначить
+          </button>
+        </div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>

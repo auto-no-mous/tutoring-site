@@ -35,7 +35,8 @@ class ManualBookingCreate(BaseModel):
     # разговорный клуб поверх индивидуального). Флаг ставится вторым запросом, после
     # того как интерфейс показал, с чем именно пересекается - см.
     # booking_service.create_manual_booking.
-    allow_overlap: bool = False
+    # None preserves skip-on-conflict for clients that do not request a series preview.
+    allow_overlap: bool | None = None
 
 
 class BookingTutorUpdate(BaseModel):

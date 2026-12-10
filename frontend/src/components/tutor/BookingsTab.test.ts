@@ -367,6 +367,18 @@ describe("BookingsTab: недельный вид", () => {
   const toggle = (wrapper: ReturnType<typeof mountTab>, label: string) =>
     wrapper.find('[aria-label="Вид расписания"]').findAll("button").find((b) => b.text() === label)!;
 
+  it("выделяет обе записи при накладке в списке и недельной сетке", async () => {
+    listTutorBookings.mockResolvedValue([bookingAt(2), bookingAt(2.5), bookingAt(4)] as never);
+    const wrapper = mountTab();
+    await flushPromises();
+    expect(wrapper.findAllComponents(BookingCard)).toHaveLength(3);
+    expect(wrapper.text().match(/Накладка/g)).toHaveLength(2);
+    await toggle(wrapper, "Неделя").trigger("click");
+    const rows = wrapper.findAll("[data-day] button");
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((row) => row.text().includes("Накладка"))).toHaveLength(2);
+  });
+
   it("переключается на сетку по неделям: время, фамилия и имя, класс", async () => {
     const wrapper = mountTab();
     await flushPromises();

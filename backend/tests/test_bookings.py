@@ -1375,6 +1375,41 @@ async def _tutor_weekly(client: AsyncClient, tutor: dict, student: dict, start_a
     )
 
 
+async def test_tutor_confirms_overlap_on_later_week(client: AsyncClient) -> None:
+    tutor = await _setup_tutor(client, "weekly-overlap-tutor@example.com")
+    blocker = await _register(client, "weekly-overlap-blocker@example.com", "student")
+    student = await _register(client, "weekly-overlap-student@example.com", "student")
+    start = _next_weekday_datetime(0, 10, weeks_ahead=1)
+    occupied = start + dt.timedelta(weeks=1)
+    await _student_books(client, tutor, blocker, occupied)
+    payload = {
+        "student_id": student["user"]["id"],
+        "lesson_type_id": tutor["lesson_type_id"],
+        "start_at": start.isoformat(),
+        "end_at": (start + dt.timedelta(hours=1)).isoformat(),
+        "repeat_weekly": True,
+        "allow_overlap": False,
+    }
+
+    url = "/api/v1/bookings/manual"
+    preview = await client.post(url, headers=tutor["headers"], json=payload)
+    assert preview.status_code == 409, preview.text
+    assert preview.json()["detail"]["code"] == "series_overlap"
+    assert len(preview.json()["detail"]["conflicts"]) == 1
+    bookings_url = "/api/v1/bookings/tutor/me"
+    assert len((await client.get(bookings_url, headers=tutor["headers"])).json()) == 1
+
+    payload["allow_overlap"] = True
+    confirmed = await client.post(url, headers=tutor["headers"], json=payload)
+    assert confirmed.status_code == 201, confirmed.text
+    bookings = (await client.get(bookings_url, headers=tutor["headers"])).json()
+    overlapping_students = {
+        booking["student_id"] for booking in bookings
+        if dt.datetime.fromisoformat(booking["start_at"]) == occupied
+    }
+    assert overlapping_students == {blocker["user"]["id"], student["user"]["id"]}
+
+
 async def test_tutor_turns_on_weekly_after_the_students_repeat_failed(client: AsyncClient) -> None:
     """Ученик отметил «еженедельно», а следующие недели оказались заняты. Потом
     репетитор освобождает время и включает повтор сам - раньше это упиралось в

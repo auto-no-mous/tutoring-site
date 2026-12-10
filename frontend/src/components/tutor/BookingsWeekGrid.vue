@@ -10,7 +10,11 @@ import { formatTime } from "@/utils/time";
 
 // Недельный вид занятий репетитора (каркас - ScheduleWeekGrid). В строке только
 // время, ученик и класс (или название группы) - остальное в окне занятия по клику.
-const props = defineProps<{ weeks: CalendarWeek<TutorScheduleItem>[]; students: Record<string, TutorStudent> }>();
+const props = defineProps<{
+  weeks: CalendarWeek<TutorScheduleItem>[];
+  students: Record<string, TutorStudent>;
+  overlapIds: Set<string>;
+}>();
 const emit = defineEmits<{ open: [TutorScheduleItem] }>();
 
 // «Фамилия Имя» из списка учеников; если ученика там нет (например, он ещё не
@@ -36,20 +40,23 @@ function studentGrade(booking: Booking): number | null {
         data-group-occurrence
         class="flex flex-col rounded-md bg-sky-50 px-1.5 py-1 text-left text-xs shadow-sm ring-1 ring-sky-200 transition-colors hover:ring-brand-400 dark:bg-sky-950/40 dark:ring-sky-800 dark:hover:ring-brand-600"
         @click="emit('open', item)"
+        :class="{ 'outline-2 outline-amber-600 -outline-offset-1': overlapIds.has(item.id) }"
       >
         <span class="font-semibold tabular-nums">{{ formatTime(item.start_at) }}</span>
         <span class="leading-tight">Группа «{{ item.group_name }}»</span>
         <span class="text-slate-400">участников: {{ item.member_count }}</span>
+        <span v-if="overlapIds.has(item.id)" class="font-semibold text-amber-700 dark:text-amber-300">Накладка</span>
       </button>
       <button
         v-else
         type="button"
         class="flex flex-col rounded-md px-1.5 py-1 text-left text-xs transition-colors"
-        :class="
+        :class="[
           item.is_manual_block
             ? 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
-            : 'bg-white shadow-sm ring-1 ring-slate-200 hover:ring-brand-400 dark:bg-slate-900 dark:ring-slate-700 dark:hover:ring-brand-600'
-        "
+            : 'bg-white shadow-sm ring-1 ring-slate-200 hover:ring-brand-400 dark:bg-slate-900 dark:ring-slate-700 dark:hover:ring-brand-600',
+          { 'outline-2 outline-amber-600 -outline-offset-1': overlapIds.has(item.id) },
+        ]"
         @click="emit('open', item)"
       >
         <span class="flex items-center justify-between gap-1">
@@ -61,6 +68,7 @@ function studentGrade(booking: Booking): number | null {
         </span>
         <span class="leading-tight">{{ studentName(item) }}</span>
         <span v-if="studentGrade(item)" class="text-slate-400">{{ studentGrade(item) }} кл.</span>
+        <span v-if="overlapIds.has(item.id)" class="font-semibold text-amber-700 dark:text-amber-300">Накладка</span>
       </button>
     </template>
   </ScheduleWeekGrid>

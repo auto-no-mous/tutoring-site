@@ -28,6 +28,7 @@ class RecurringSeries(UUIDPKMixin, TimestampMixin, Base):
     start_time: Mapped[time] = mapped_column(SATime, nullable=False)  # MSK, canonical tutor schedule tz
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_overlap: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Когда репетитору сообщили, что серия перестала продлеваться (время занято).
     # Хранится, чтобы ежедневное продление не слало одно и то же письмо каждый день;

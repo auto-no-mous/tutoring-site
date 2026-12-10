@@ -315,6 +315,25 @@ function withOccurrences(list: Booking[], occurrences: TutorGroupOccurrence[]): 
 
 const upcomingOccurrences = computed(() => groupOccurrences.value.filter((o) => !isBeforeToday(o.start_at, MSK)));
 
+const overlapIds = computed(() => {
+  const ids = new Set<string>();
+  const scheduled = withOccurrences(bookings.value.filter((b) => b.status === "scheduled"), groupOccurrences.value);
+  let latestEnd = -Infinity;
+  let latestId = "";
+  for (const item of scheduled) {
+    if (Date.parse(item.start_at) < latestEnd) {
+      ids.add(item.id);
+      ids.add(latestId);
+    }
+    const end = Date.parse(item.end_at);
+    if (end > latestEnd) {
+      latestEnd = end;
+      latestId = item.id;
+    }
+  }
+  return ids;
+});
+
 const weeks = computed(() =>
   groupByWeekAndDay(withOccurrences(upcoming.value, upcomingOccurrences.value), (item) => item.start_at, MSK),
 );
@@ -744,23 +763,26 @@ onMounted(load);
     </div>
 
     <section v-if="viewMode === 'schedule' && scheduleLayout === 'week'">
-      <BookingsWeekGrid :weeks="calendarWeeks" :students="studentsById" @open="openScheduleItem" />
+      <BookingsWeekGrid :weeks="calendarWeeks" :students="studentsById" :overlap-ids="overlapIds" @open="openScheduleItem" />
     </section>
 
     <section v-else-if="viewMode === 'schedule'" class="max-w-2xl">
       <BookingScheduleGroups :weeks="weeks">
         <template #default="{ item }">
-          <TutorGroupOccurrenceCard v-if="item.kind === 'occurrence'" :occurrence="item" @changed="load" />
-          <BookingCard
-            v-else
-            :booking="item"
-            role="tutor"
-            :homework-status="homeworkStatusFor(item)"
-            :whiteboards="boardsForStudent(item.student_id)"
-            @changed="load"
-            @boards-changed="loadWhiteboards"
-            @reschedule-requested="openReschedule"
-          />
+          <div :class="overlapIds.has(item.id) ? 'rounded-lg bg-amber-100 p-1 ring-2 ring-amber-500 dark:bg-amber-950' : undefined">
+            <p v-if="overlapIds.has(item.id)" class="px-2 py-1 text-xs font-semibold text-amber-900 dark:text-amber-200">Накладка</p>
+            <TutorGroupOccurrenceCard v-if="item.kind === 'occurrence'" :occurrence="item" @changed="load" />
+            <BookingCard
+              v-else
+              :booking="item"
+              role="tutor"
+              :homework-status="homeworkStatusFor(item)"
+              :whiteboards="boardsForStudent(item.student_id)"
+              @changed="load"
+              @boards-changed="loadWhiteboards"
+              @reschedule-requested="openReschedule"
+            />
+          </div>
         </template>
       </BookingScheduleGroups>
     </section>

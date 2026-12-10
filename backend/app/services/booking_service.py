@@ -308,8 +308,11 @@ async def generate_recurring_occurrences(
         # Серию, назначенную репетитором, недельная сетка не ограничивает: он ставит
         # занятие там, где считает нужным, ровно как в ручной записи. Иначе
         # "каждый вторник в 18:00" вне его расписания молча породило бы одно занятие
-        # вместо серии. Пересечения с занятым временем пропускаем в любом случае.
-        if enforce_schedule:
+        # вместо серии. Подтверждённая репетитором серия допускает накладки.
+        if series.allow_overlap:
+            if await _in_active_series(db, series.tutor_id, series.student_id, candidate_start_utc):
+                continue
+        elif enforce_schedule:
             if not await schedule_service.is_slot_available(db, tutor, lesson_type, candidate_start_utc):
                 continue
         elif await schedule_service.has_conflict(db, tutor, lesson_type, candidate_start_utc):
@@ -665,6 +668,7 @@ async def _start_series_from(
         lesson_type_id=lesson_type_id,
         weekday=start_msk.weekday(),
         start_time=start_msk.time(),
+        allow_overlap=payload.allow_overlap is True,
     )
     db.add(series)
     await db.commit()
@@ -757,6 +761,25 @@ async def create_manual_booking(db: AsyncSession, tutor: TutorProfile, payload: 
     existing = None
     if payload.student_id is not None and payload.repeat_weekly:
         existing = await find_same_lesson(db, tutor.id, payload.student_id, payload.start_at)
+        if payload.allow_overlap is False:
+            recurring_type = lesson_type
+            if recurring_type is None and existing is not None and existing.lesson_type_id is not None:
+                recurring_type = await db.get(LessonType, existing.lesson_type_id)
+            conflicts = [] if existing else await describe_conflicts(db, tutor, payload.start_at, payload.end_at)
+            if recurring_type is not None:
+                for week in range(1, RECURRING_WEEKS_AHEAD + 1):
+                    start = payload.start_at + dt.timedelta(weeks=week)
+                    if await find_same_lesson(db, tutor.id, payload.student_id, start):
+                        continue
+                    if await _in_active_series(db, tutor.id, payload.student_id, start):
+                        continue
+                    end = start + dt.timedelta(minutes=recurring_type.duration_minutes)
+                    conflicts.extend(await describe_conflicts(db, tutor, start, end))
+            if conflicts:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    {"code": "series_overlap", "conflicts": list(dict.fromkeys(conflicts))},
+                )
     if existing is not None:
         return await _start_series_from(db, tutor, existing, payload)
     if (
@@ -825,6 +848,7 @@ async def create_manual_booking(db: AsyncSession, tutor: TutorProfile, payload: 
             lesson_type_id=lesson_type.id,
             weekday=start_msk.weekday(),
             start_time=start_msk.time(),
+            allow_overlap=payload.allow_overlap is True,
         )
         db.add(series)
         await db.commit()
